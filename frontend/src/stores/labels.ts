@@ -45,11 +45,11 @@ export const useLabelStore = defineStore('label', () => {
 	// **
 	const filterLabelsByQuery = computed(() => {
 		return (labelsToHide: ILabel[], query: string) => {
-			if (query === '') return []
 			const labelIdsToHide: number[] = labelsToHide.map(({id}) => id)
+			const available = labelsArray.value.filter(l => !labelIdsToHide.includes(l.id))
+			if (query === '') return available
 			const q = query.toLowerCase()
-			return labelsArray.value
-				.filter(l => !labelIdsToHide.includes(l.id))
+			return available
 				.filter(l => l.title.toLowerCase().includes(q) || (l.description ?? '').toLowerCase().includes(q))
 		}
 	})

@@ -12,6 +12,7 @@
 		:search-delay="10"
 		:close-after-select="false"
 		:disabled="disabled"
+		:show-empty="true"
 		@search="findLabel"
 		@select="addLabel"
 		@create="createAndAddLabel"
