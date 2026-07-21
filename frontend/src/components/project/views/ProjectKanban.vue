@@ -14,11 +14,25 @@
 					:project-id="projectId"
 					@update:modelValue="updateFilters"
 				/>
+				<XButton
+					v-if="buckets.length > 0"
+					:shadow="false"
+					:icon="swimlaneMode ? 'list' : 'th'"
+					variant="secondary"
+					class="swimlane-toggle"
+					@click="toggleSwimlaneMode"
+				>
+					{{ swimlaneMode ? 'Kanban' : 'Swimlane' }}
+				</XButton>
 			</div>
 		</template>
 
 		<template #default>
-			<div class="kanban-view">
+			<!-- Normal Kanban View -->
+			<div
+				v-if="!swimlaneMode"
+				class="kanban-view"
+			>
 				<div
 					:class="{ 'is-loading': loading && !oneTaskUpdating}"
 					class="kanban kanban-bucket-container loader-container"
@@ -286,6 +300,144 @@
 					</template>
 				</Modal>
 			</div>
+
+			<!-- Swimlane View (labels as rows, buckets as columns) -->
+			<div
+				v-if="swimlaneMode"
+				class="kanban kanban-swimlane loader-container"
+				:class="{ 'is-loading': loading && !oneTaskUpdating}"
+			>
+				<div class="swimlane-grid">
+					<!-- Header row: spacer + bucket headers -->
+					<div class="swimlane-header-row">
+						<div class="swimlane-label-spacer" />
+						<div
+							v-for="bucket in buckets"
+							:key="'h-' + bucket.id"
+							class="swimlane-bucket-header"
+						>
+							<h2 class="title input">{{ bucket.title }}</h2>
+							<span
+								v-if="bucket.limit > 0 || alwaysShowBucketTaskCount"
+								:class="{'is-max': bucket.limit > 0 && bucket.count >= bucket.limit}"
+								class="limit"
+							>
+								{{ bucket.limit > 0 ? `${bucket.count}/${bucket.limit}` : bucket.count }}
+							</span>
+						</div>
+					</div>
+
+					<!-- Label rows -->
+					<div
+						v-for="(label, labelIndex) in allLabels"
+						:key="'label-' + label.id"
+						class="swimlane-row"
+					>
+						<div
+							class="swimlane-label-header"
+							:style="{ borderLeftColor: '#' + label.hexColor }"
+						>
+							<span
+								class="swimlane-label-dot"
+								:style="{ backgroundColor: '#' + label.hexColor }"
+							/>
+							{{ label.title }}
+						</div>
+						<div
+							v-for="(bucket, bucketIndex) in buckets"
+							:key="'cell-' + label.id + '-' + bucket.id"
+							class="swimlane-cell"
+						>
+							<draggable
+								v-bind="DRAG_OPTIONS"
+								:handle="taskDragHandle"
+								:delay="isTouchDevice ? 300 : 1000"
+								:model-value="getTasksForCell(bucket, label.id)"
+								:group="{name: 'tasks', put: shouldAcceptDrop(bucket) && !dragBucket}"
+								:disabled="!canWrite"
+								tag="ul"
+								:item-key="(task: ITask) => `swimlane-${label.id}-${bucket.id}-task-${task.id}`"
+								:component-data="{
+									tag: 'ul',
+									type: 'transition-group',
+									name: !drag.value ? 'move-card' : null,
+									class: ['swimlane-cell-list', {'dragging-disabled': !canWrite}],
+								}"
+								:data-bucket-index="bucketIndex"
+								:data-label-id="label.id"
+								@start="handleSwimlaneDragStart"
+								@end="onSwimlaneDrop"
+							>
+								<template #item="{element: task}">
+									<li
+										class="swimlane-task-wrapper"
+										:data-task-id="task.id"
+									>
+										<KanbanCard
+											class="kanban-card"
+											:task="task"
+											:loading="taskUpdating[task.id] ?? false"
+											:project-id="projectId"
+											@taskCompletedRecurring="handleRecurringTaskCompletion"
+										/>
+									</li>
+								</template>
+							</draggable>
+						</div>
+					</div>
+
+					<!-- Unlabeled row -->
+					<div
+						v-if="getUnlabeledTasks().length > 0"
+						class="swimlane-row"
+					>
+						<div class="swimlane-label-header swimlane-label-unlabeled">
+							Unlabeled
+						</div>
+						<div
+							v-for="(bucket, bucketIndex) in buckets"
+							:key="'cell-unlabeled-' + bucket.id"
+							class="swimlane-cell"
+						>
+							<draggable
+								v-bind="DRAG_OPTIONS"
+								:handle="taskDragHandle"
+								:delay="isTouchDevice ? 300 : 1000"
+								:model-value="getUnlabeledTasksForBucket(bucket)"
+								:group="{name: 'tasks', put: shouldAcceptDrop(bucket) && !dragBucket}"
+								:disabled="!canWrite"
+								tag="ul"
+								:item-key="(task: ITask) => `swimlane-unlabeled-${bucket.id}-task-${task.id}`"
+								:component-data="{
+									tag: 'ul',
+									type: 'transition-group',
+									name: !drag.value ? 'move-card' : null,
+									class: ['swimlane-cell-list', {'dragging-disabled': !canWrite}],
+								}"
+								:data-bucket-index="bucketIndex"
+								:data-label-id="0"
+								@start="handleSwimlaneDragStart"
+								@end="onSwimlaneDrop"
+							>
+								<template #item="{element: task}">
+									<li
+										class="swimlane-task-wrapper"
+										:data-task-id="task.id"
+									>
+										<KanbanCard
+											class="kanban-card"
+											:task="task"
+											:loading="taskUpdating[task.id] ?? false"
+											:project-id="projectId"
+											@taskCompletedRecurring="handleRecurringTaskCompletion"
+										/>
+									</li>
+								</template>
+							</draggable>
+						</div>
+					</div>
+				</div>
+			</div>
 		</template>
 	</ProjectWrapper>
 </template>
@@ -335,6 +487,9 @@ import ProjectViewService from '@/services/projectViews'
 import ProjectViewModel from '@/models/projectView'
 import TaskBucketService from '@/services/taskBucket'
 import TaskBucketModel from '@/models/taskBucket'
+import LabelTaskModel from '@/models/labelTask'
+import LabelTaskService from '@/services/labelTask'
+import type {ILabel} from '@/modelTypes/ILabel'
 
 const props = defineProps<{
 	isLoadingProject: boolean,
@@ -377,6 +532,7 @@ const bucketLimitInputRef = ref<HTMLInputElement | null>(null)
 const drag = ref(false)
 const dragBucket = ref(false)
 const sourceBucket = ref(0)
+const swimlaneSourceLabelId = ref<number | null>(null)
 
 const showBucketDeleteModal = ref(false)
 const bucketToDelete = ref(0)
@@ -392,6 +548,45 @@ const newTaskInputFocused = ref(false)
 
 const showSetLimitInput = ref(false)
 const collapsedBuckets = ref<CollapsedBuckets>({})
+
+// Swimlane mode toggle (persisted in localStorage)
+const swimlaneMode = ref(localStorage.getItem('kanbanSwimlaneMode') === 'true')
+
+function toggleSwimlaneMode() {
+	swimlaneMode.value = !swimlaneMode.value
+	localStorage.setItem('kanbanSwimlaneMode', String(swimlaneMode.value))
+}
+
+// Collect all unique labels across all tasks in all buckets
+const allLabels = computed(() => {
+	const labelMap = new Map<number, {id: number, title: string, hexColor: string}>()
+	for (const bucket of buckets.value) {
+		for (const task of bucket.tasks) {
+			for (const label of task.labels) {
+				if (!labelMap.has(label.id)) {
+					labelMap.set(label.id, {
+						id: label.id,
+						title: label.title,
+						hexColor: label.hexColor,
+					})
+				}
+			}
+		}
+	}
+	return Array.from(labelMap.values())
+})
+
+function getTasksForCell(bucket: IBucket, labelId: number) {
+	return bucket.tasks.filter(t => t.labels.some(l => l.id === labelId))
+}
+
+function getUnlabeledTasks() {
+	return buckets.value.flatMap(b => b.tasks.filter(t => t.labels.length === 0))
+}
+
+function getUnlabeledTasksForBucket(bucket: IBucket) {
+	return bucket.tasks.filter(t => t.labels.length === 0)
+}
 
 // We're using this to show the loading animation only at the task when updating it
 const taskUpdating = ref<{ [id: ITask['id']]: boolean }>({})
@@ -854,6 +1049,188 @@ function handleTaskDragStart(e) {
 	dragstart(bucket)
 }
 
+function handleSwimlaneDragStart(e) {
+	const taskId = parseInt(e.item.dataset.taskId, 10)
+	const bucketIndex = parseInt(e.from.dataset.bucketIndex, 10)
+	const labelId = parseInt(e.from.dataset.labelId, 10)
+	const bucket = buckets.value[bucketIndex]
+	const task = bucket?.tasks.find(t => t.id === taskId)
+
+	swimlaneSourceLabelId.value = labelId
+
+	if (task) {
+		taskStore.setDraggedTask(task)
+	}
+	dragstart(bucket)
+}
+
+function getLabelById(labelId: number): ILabel | undefined {
+	return allLabels.value.find(l => l.id === labelId)
+}
+
+async function onSwimlaneDrop(e) {
+	drag.value = false
+
+	// Check if dropped outside
+	if (!e.to.dataset.bucketIndex && e.to.dataset.bucketIndex !== '0') {
+		swimlaneSourceLabelId.value = null
+		return
+	}
+
+	const sourceLabelId = swimlaneSourceLabelId.value !== null
+		? swimlaneSourceLabelId.value
+		: parseInt(e.from.dataset.labelId, 10)
+	const targetLabelId = parseInt(e.to.dataset.labelId, 10)
+	swimlaneSourceLabelId.value = null
+	const bucketIndex = parseInt(e.to.dataset.bucketIndex, 10)
+	const newBucket = buckets.value[bucketIndex]
+
+	if (!newBucket) {
+		return
+	}
+
+	// Find the task by ID from the dragged DOM element (swimlane cells show filtered subsets,
+	// so newBucket.tasks[newTaskIndex] won't work — bucket tasks aren't reordered by the cell drag)
+	const taskId = parseInt(e.item.dataset.taskId, 10)
+	const task = newBucket.tasks.find(t => t.id === taskId)
+	if (!task) {
+		return
+	}
+
+	// Handle bucket change (same logic as normal kanban)
+	const oldBucket = buckets.value.find(b => b.id === sourceBucket.value)
+	taskUpdating.value[task.id] = true
+
+	const newTask = klona(task)
+	newTask.bucketId = newBucket.id
+
+	let bucketHasChanged = false
+	if (
+		oldBucket !== undefined &&
+		newBucket.id !== oldBucket.id
+	) {
+		// Cross-bucket move: calculate new position within target bucket
+		const lastTaskInBucket = newBucket.tasks.length > 0
+			? newBucket.tasks[newBucket.tasks.length - 1]
+			: null
+		const position = calculateItemPosition(
+			lastTaskInBucket !== null ? lastTaskInBucket.position : null,
+			null,
+		)
+
+		kanbanStore.setBucketById({
+			...oldBucket,
+			count: oldBucket.count - 1,
+		})
+		kanbanStore.setBucketById({
+			...newBucket,
+			count: newBucket.count + 1,
+		})
+		bucketHasChanged = true
+
+		const newPosition = new TaskPositionModel({
+			position,
+			projectViewId: props.viewId,
+			taskId: newTask.id,
+		})
+		await taskPositionService.value.update(newPosition)
+		newTask.position = position
+	}
+
+	try {
+		if (bucketHasChanged) {
+			const updatedTaskBucket = await taskBucketService.value.update(new TaskBucketModel({
+				taskId: newTask.id,
+				bucketId: newTask.bucketId,
+				projectViewId: props.viewId,
+				projectId: projectIdWithFallback.value,
+			}))
+			Object.assign(newTask, updatedTaskBucket.task)
+			if (updatedTaskBucket.bucketId !== newTask.bucketId) {
+				kanbanStore.moveTaskToBucket(newTask, updatedTaskBucket.bucketId)
+			}
+			newTask.bucketId = updatedTaskBucket.bucketId
+			if (updatedTaskBucket.bucket) {
+				kanbanStore.setBucketById(updatedTaskBucket.bucket, false)
+			}
+		}
+		kanbanStore.setTaskInBucket(newTask)
+
+		// Handle relabeling: find the source row's label in the task, replace with target row's label
+		if (sourceLabelId !== targetLabelId) {
+			const labelTaskService = new LabelTaskService()
+
+			if (sourceLabelId === 0) {
+				// Unlabeled → labeled: add the target label
+				const targetLabel = getLabelById(targetLabelId)
+				if (targetLabel) {
+					await labelTaskService.create(new LabelTaskModel({
+						taskId: newTask.id,
+						labelId: targetLabel.id,
+					}))
+					const t = kanbanStore.getTaskById(newTask.id)
+					if (t.task) {
+						kanbanStore.setTaskInBucketByIndex({
+							...t,
+							task: {
+								...t.task,
+								labels: [...t.task.labels, targetLabel],
+							},
+						})
+					}
+				}
+			} else if (targetLabelId === 0) {
+				// Labeled → unlabeled: remove the source label
+				const sourceLabel = getLabelById(sourceLabelId)
+				if (sourceLabel) {
+					await labelTaskService.delete(new LabelTaskModel({
+						taskId: newTask.id,
+						labelId: sourceLabel.id,
+					}))
+					const t = kanbanStore.getTaskById(newTask.id)
+					if (t.task) {
+						const labels = t.task.labels.filter(l => l.id !== sourceLabel.id)
+						kanbanStore.setTaskInBucketByIndex({
+							...t,
+							task: {...t.task, labels},
+						})
+					}
+				}
+			} else {
+				// Labeled → labeled: replace source label with target label, keep others
+				const sourceLabel = getLabelById(sourceLabelId)
+				const targetLabel = getLabelById(targetLabelId)
+				if (sourceLabel && targetLabel) {
+					await labelTaskService.delete(new LabelTaskModel({
+						taskId: newTask.id,
+						labelId: sourceLabel.id,
+					}))
+					await labelTaskService.create(new LabelTaskModel({
+						taskId: newTask.id,
+						labelId: targetLabel.id,
+					}))
+					const t = kanbanStore.getTaskById(newTask.id)
+					if (t.task) {
+						const labels = t.task.labels
+							.filter(l => l.id !== sourceLabel.id)
+						// Only add target if not already present
+						if (!labels.some(l => l.id === targetLabel.id)) {
+							labels.push(targetLabel)
+						}
+						kanbanStore.setTaskInBucketByIndex({
+							...t,
+							task: {...t.task, labels},
+						})
+					}
+				}
+			}
+		}
+	} finally {
+		taskUpdating.value[task.id] = false
+		oneTaskUpdating.value = false
+	}
+}
+
 async function toggleDefaultBucket(bucket: IBucket) {
 	const defaultBucketId = view.value?.defaultBucketId === bucket.id
 		? 0
@@ -1130,5 +1507,154 @@ $filter-container-height: '1rem - #{$switch-view-height}';
 .move-card-leave-to,
 .move-card-leave-active {
 	display: none;
+}
+
+// Swimlane toggle button
+.filter-container {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+// Swimlane grid view
+.kanban-swimlane {
+	overflow: auto;
+	block-size: calc(#{$crazy-height-calculation});
+	margin: 0 -1.5rem;
+	padding: 0 1.5rem;
+
+	@media screen and (max-width: $tablet) {
+		block-size: calc(#{$crazy-height-calculation} - #{$filter-container-height} + 9px);
+	}
+}
+
+.swimlane-grid {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: min-content;
+}
+
+.swimlane-header-row {
+	display: flex;
+	position: sticky;
+	inset-block-start: 0;
+	z-index: 10;
+	background-color: var(--body-bg);
+}
+
+.swimlane-label-spacer {
+	inline-size: 160px;
+	min-inline-size: 160px;
+	padding: 0.5rem;
+	border-end: 1px solid var(--grey-200);
+}
+
+.swimlane-bucket-header {
+	inline-size: $bucket-width;
+	min-inline-size: $bucket-width;
+	padding: 0.5rem;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	background-color: var(--grey-100);
+	margin: 0 0.25rem;
+	border-radius: $radius $radius 0 0;
+
+	h2 {
+		font-size: 1rem;
+		margin: 0;
+		font-weight: 600 !important;
+	}
+
+	.limit {
+		padding: 0 .5rem;
+		font-weight: bold;
+
+		&.is-max {
+			color: var(--danger-text);
+		}
+	}
+}
+
+.swimlane-row {
+	display: flex;
+	border-block-end: 1px solid var(--grey-200);
+
+	&:last-child {
+		border-block-end: none;
+	}
+}
+
+.swimlane-label-header {
+	inline-size: 160px;
+	min-inline-size: 160px;
+	padding: 0.75rem 0.5rem;
+	font-weight: 600;
+	font-size: 0.85rem;
+	display: flex;
+	align-items: flex-start;
+	gap: 0.4rem;
+	border-inline-start: 3px solid var(--grey-300);
+	background-color: var(--body-bg);
+	position: sticky;
+	inset-inline-start: 0;
+	z-index: 5;
+}
+
+.swimlane-label-unlabeled {
+	color: var(--grey-500);
+	font-style: italic;
+	font-weight: 400;
+	border-inline-start-color: var(--grey-300);
+}
+
+.swimlane-label-dot {
+	display: inline-block;
+	inline-size: 10px;
+	block-size: 10px;
+	border-radius: 50%;
+	flex-shrink: 0;
+	margin-top: 3px;
+}
+
+.swimlane-cell {
+	inline-size: $bucket-width;
+	min-inline-size: $bucket-width;
+	padding: 0.25rem;
+	margin: 0 0.25rem;
+}
+
+.swimlane-cell-inner {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	min-block-size: 40px;
+	padding: 0.25rem;
+	border-radius: $radius;
+	background-color: var(--grey-50, rgba(0, 0, 0, 0.02));
+}
+
+.swimlane-cell-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	min-block-size: 40px;
+	min-inline-size: 0;
+}
+
+.swimlane-task-wrapper {
+	background-color: var(--grey-100);
+	border-radius: $radius;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+
+	.kanban-card {
+		margin: 0;
+		box-shadow: none;
+	}
 }
 </style>
