@@ -335,13 +335,12 @@
 					>
 						<div
 							class="swimlane-label-header"
-							:style="{ borderLeftColor: '#' + label.hexColor }"
+							:style="{
+								borderLeftColor: '#' + label.hexColor,
+								backgroundColor: '#' + label.hexColor + '18',
+							}"
 						>
-							<span
-								class="swimlane-label-dot"
-								:style="{ backgroundColor: '#' + label.hexColor }"
-							/>
-							{{ label.title }}
+							<span class="swimlane-label-text">{{ label.title }}</span>
 						</div>
 						<div
 							v-for="(bucket, bucketIndex) in buckets"
@@ -391,9 +390,9 @@
 						v-if="getUnlabeledTasks().length > 0"
 						class="swimlane-row"
 					>
-						<div class="swimlane-label-header swimlane-label-unlabeled">
-							Unlabeled
-						</div>
+					<div class="swimlane-label-header swimlane-label-unlabeled">
+						<span class="swimlane-label-text">Unlabeled</span>
+					</div>
 						<div
 							v-for="(bucket, bucketIndex) in buckets"
 							:key="'cell-unlabeled-' + bucket.id"
@@ -1543,9 +1542,9 @@ $filter-container-height: '1rem - #{$switch-view-height}';
 }
 
 .swimlane-label-spacer {
-	inline-size: 160px;
-	min-inline-size: 160px;
-	padding: 0.5rem;
+	inline-size: 36px;
+	min-inline-size: 36px;
+	padding: 0.5rem 0;
 	border-end: 1px solid var(--grey-200);
 }
 
@@ -1586,19 +1585,29 @@ $filter-container-height: '1rem - #{$switch-view-height}';
 }
 
 .swimlane-label-header {
-	inline-size: 160px;
-	min-inline-size: 160px;
-	padding: 0.75rem 0.5rem;
+	inline-size: 36px;
+	min-inline-size: 36px;
+	padding: 0.5rem 0;
 	font-weight: 600;
-	font-size: 0.85rem;
+	font-size: 0.75rem;
 	display: flex;
-	align-items: flex-start;
-	gap: 0.4rem;
+	align-items: center;
+	justify-content: center;
 	border-inline-start: 3px solid var(--grey-300);
-	background-color: var(--body-bg);
 	position: sticky;
 	inset-inline-start: 0;
 	z-index: 5;
+}
+
+.swimlane-label-text {
+	writing-mode: vertical-rl;
+	transform: rotate(180deg);
+	white-space: nowrap;
+	// Text stroke for readability on any background tint
+	text-shadow:
+		0 0 2px var(--body-bg),
+		0 0 4px var(--body-bg),
+		0 0 6px var(--body-bg);
 }
 
 .swimlane-label-unlabeled {
@@ -1606,15 +1615,7 @@ $filter-container-height: '1rem - #{$switch-view-height}';
 	font-style: italic;
 	font-weight: 400;
 	border-inline-start-color: var(--grey-300);
-}
-
-.swimlane-label-dot {
-	display: inline-block;
-	inline-size: 10px;
-	block-size: 10px;
-	border-radius: 50%;
-	flex-shrink: 0;
-	margin-top: 3px;
+	background-color: var(--grey-100) !important;
 }
 
 .swimlane-cell {
