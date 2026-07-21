@@ -8,8 +8,8 @@ import {error, success} from './message'
 // Notifications
 import Notifications from '@kyvg/vue3-notification'
 
-// PWA
-import './registerServiceWorker'
+// PWA — disabled: custom builds don't use service worker caching
+// import './registerServiceWorker'
 
 // i18n
 import {getBrowserLanguage, i18n, setLanguage} from './i18n'
