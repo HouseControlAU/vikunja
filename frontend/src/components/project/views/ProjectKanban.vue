@@ -7,13 +7,7 @@
 	>
 		<template #header>
 			<div class="filter-container">
-				<FilterPopup
-					v-if="!isSavedFilter(project)"
-					v-model="params"
-					:view-id="viewId"
-					:project-id="projectId"
-					@update:modelValue="updateFilters"
-				/>
+				<NewTaskInHeader v-if="canCreateTasks" />
 				<XButton
 					v-if="buckets.length > 0"
 					:shadow="false"
@@ -24,6 +18,13 @@
 				>
 					{{ swimlaneMode ? 'Kanban' : 'Swimlane' }}
 				</XButton>
+				<FilterPopup
+					v-if="!isSavedFilter(project)"
+					v-model="params"
+					:view-id="viewId"
+					:project-id="projectId"
+					@update:modelValue="updateFilters"
+				/>
 			</div>
 		</template>
 
@@ -463,6 +464,7 @@ import {useAuthStore} from '@/stores/auth'
 import ProjectWrapper from '@/components/project/ProjectWrapper.vue'
 import FilterPopup from '@/components/project/partials/FilterPopup.vue'
 import KanbanCard from '@/components/tasks/partials/KanbanCard.vue'
+import NewTaskInHeader from '@/components/project/partials/NewTaskInHeader.vue'
 import Dropdown from '@/components/misc/Dropdown.vue'
 import DropdownItem from '@/components/misc/DropdownItem.vue'
 
@@ -576,7 +578,14 @@ const allLabels = computed(() => {
 })
 
 function getTasksForCell(bucket: IBucket, labelId: number) {
-	return bucket.tasks.filter(t => t.labels.some(l => l.id === labelId))
+	return bucket.tasks.filter(t => {
+		if (!t.labels.some(l => l.id === labelId)) return false
+		// Dedup: only show task in the row of its first label (by allLabels order)
+		const firstLabel = t.labels
+			.map(l => allLabels.value.findIndex(al => al.id === l.id))
+			.sort((a, b) => a - b)[0]
+		return allLabels.value[firstLabel]?.id === labelId
+	})
 }
 
 function getUnlabeledTasks() {
@@ -1088,10 +1097,10 @@ async function onSwimlaneDrop(e) {
 		return
 	}
 
-	// Find the task by ID from the dragged DOM element (swimlane cells show filtered subsets,
-	// so newBucket.tasks[newTaskIndex] won't work — bucket tasks aren't reordered by the cell drag)
+	// Find the task by ID — search all buckets since cross-bucket moves leave the task
+	// in the source bucket until the API call completes
 	const taskId = parseInt(e.item.dataset.taskId, 10)
-	const task = newBucket.tasks.find(t => t.id === taskId)
+	const task = buckets.value.flatMap(b => b.tasks).find(t => t.id === taskId)
 	if (!task) {
 		return
 	}
@@ -1103,20 +1112,29 @@ async function onSwimlaneDrop(e) {
 	const newTask = klona(task)
 	newTask.bucketId = newBucket.id
 
+	// Calculate position from adjacent tasks already in the target cell
+	const cellTasks = targetLabelId === 0
+		? getUnlabeledTasksForBucket(newBucket)
+		: getTasksForCell(newBucket, targetLabelId)
+	const taskBefore = cellTasks[e.newIndex - 1] ?? null
+	const taskAfter = cellTasks[e.newIndex + 1] ?? null
+	const position = calculateItemPosition(
+		taskBefore !== null ? taskBefore.position : null,
+		taskAfter !== null ? taskAfter.position : null,
+	)
+	const newPosition = new TaskPositionModel({
+		position,
+		projectViewId: props.viewId,
+		taskId: newTask.id,
+	})
+	await taskPositionService.value.update(newPosition)
+	newTask.position = position
+
 	let bucketHasChanged = false
 	if (
 		oldBucket !== undefined &&
 		newBucket.id !== oldBucket.id
 	) {
-		// Cross-bucket move: calculate new position within target bucket
-		const lastTaskInBucket = newBucket.tasks.length > 0
-			? newBucket.tasks[newBucket.tasks.length - 1]
-			: null
-		const position = calculateItemPosition(
-			lastTaskInBucket !== null ? lastTaskInBucket.position : null,
-			null,
-		)
-
 		kanbanStore.setBucketById({
 			...oldBucket,
 			count: oldBucket.count - 1,
@@ -1126,14 +1144,6 @@ async function onSwimlaneDrop(e) {
 			count: newBucket.count + 1,
 		})
 		bucketHasChanged = true
-
-		const newPosition = new TaskPositionModel({
-			position,
-			projectViewId: props.viewId,
-			taskId: newTask.id,
-		})
-		await taskPositionService.value.update(newPosition)
-		newTask.position = position
 	}
 
 	try {
