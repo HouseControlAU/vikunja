@@ -336,8 +336,8 @@
 						<div
 							class="swimlane-label-header"
 							:style="{
-								borderLeftColor: '#' + label.hexColor,
-								backgroundColor: '#' + label.hexColor + '18',
+								borderLeftColor: label.hexColor,
+								backgroundColor: label.hexColor + '1a',
 							}"
 						>
 							<span class="swimlane-label-text">{{ label.title }}</span>
@@ -1588,8 +1588,6 @@ $filter-container-height: '1rem - #{$switch-view-height}';
 	inline-size: 36px;
 	min-inline-size: 36px;
 	padding: 0.5rem 0;
-	font-weight: 600;
-	font-size: 0.75rem;
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -1603,11 +1601,12 @@ $filter-container-height: '1rem - #{$switch-view-height}';
 	writing-mode: vertical-rl;
 	transform: rotate(180deg);
 	white-space: nowrap;
-	// Text stroke for readability on any background tint
+	font-size: 1rem;
+	font-weight: 600;
 	text-shadow:
-		0 0 2px var(--body-bg),
-		0 0 4px var(--body-bg),
-		0 0 6px var(--body-bg);
+		0 0 3px var(--body-bg),
+		0 0 6px var(--body-bg),
+		0 0 9px var(--body-bg);
 }
 
 .swimlane-label-unlabeled {
